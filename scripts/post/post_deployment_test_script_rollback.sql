@@ -1,5 +1,5 @@
 -- EMR-541 test rollback: removes what post_deployment_test_script.sql created. Safe to re-run.
--- Test only - remove before release.
+-- Kept as a reference example of a rollback script.
 IF OBJECT_ID('dbo.post_deploy_test', 'U') IS NOT NULL
 BEGIN
     DROP TABLE dbo.post_deploy_test;
