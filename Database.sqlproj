@@ -313,6 +313,7 @@
     <Build Include="dbo\Tables\t_rptPOM_All_Submissions.sql" />
     <Build Include="config\Tables\data_load_audit.sql" />
     <Build Include="Security\config.sql" />
+    <Build Include="Security\bronze_accountsdb.sql" />
     <Build Include="dbo\Stored Procedures\sp_LoopStatisticsUpdate.sql" />
     <Build Include="dbo\Stored Procedures\sp_backup_table.sql" />
     <Build Include="dbo\Views\v_POM_Ram_Rag_Order.sql" />
