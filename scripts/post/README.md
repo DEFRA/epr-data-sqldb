@@ -5,10 +5,10 @@ history of post-deployment scripts; files are never compiled as schema objects.
 
 ## How a script gets deployed
 
-1. Add `Scripts/Post/<release>.sql` here through a normal PR to `main`.
+1. Add `scripts/post/<release>.sql` here through a normal PR to `main`.
 2. Run the **epr-data-sqldb-build** pipeline (defined in the epr-data-pipelines repo;
    it always builds this repo's `main`) with `postDeployScript = <release>.sql`.
-   The build copies that file over `Scripts/Script.PostDeployment.sql` (on the build
+   The build copies that file over `scripts/script.postdeployment.sql` (on the build
    agent only) and compiles it into the dacpac. The run is tagged `post-<release>.sql`.
 3. Deploy that build with the **epr-data-sqldb-release** pipeline. The script runs
    automatically after the schema deployment in every environment the dacpac goes to.
@@ -29,4 +29,4 @@ Builds run with `postDeployScript` left blank contain no post-deployment script.
 - **Report progress with `PRINT`.** SqlPackage doesn't show result sets or
   "(n rows affected)" in the deployment log, but it does show `PRINT` messages.
 - `GO` batch separators are allowed.
-- Do not edit `Scripts/Script.PostDeployment.sql`; it is a placeholder.
+- Do not edit `scripts/script.postdeployment.sql`; it is a placeholder.

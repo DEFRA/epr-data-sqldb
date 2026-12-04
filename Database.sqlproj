@@ -399,10 +399,10 @@
   <ItemGroup>
     <!-- Post-deployment script. The committed file is a placeholder; the build pipeline
          overwrites it at build time with the release script chosen via the
-         'postDeployScript' parameter (a file from Scripts\Post\). -->
-    <PostDeploy Include="Scripts\Script.PostDeployment.sql" />
+         'postDeployScript' parameter (a file from scripts\post\). -->
+    <PostDeploy Include="scripts\script.postdeployment.sql" />
     <!-- Release post-deployment scripts (history). Not compiled as schema objects. -->
-    <None Include="Scripts\Post\**\*.sql" />
-    <None Include="Scripts\Post\README.md" />
+    <None Include="scripts\post\**\*.sql" />
+    <None Include="scripts\post\README.md" />
   </ItemGroup>
 </Project>
