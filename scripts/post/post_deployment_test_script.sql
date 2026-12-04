@@ -1,29 +1,16 @@
--- EMR-541: test post-deployment script. Safe to re-run; leaves nothing behind
--- (uses a session temp table, dropped at the end).
---
--- Runs on the Synapse dedicated SQL pool, which doesn't support @@ROWCOUNT, and
--- SqlPackage doesn't show result sets - so rows affected are measured as a
--- before/after count and reported with PRINT.
-PRINT CONCAT('post deployment script test - running on ', DB_NAME(), ' at ', CONVERT(varchar(19), SYSUTCDATETIME(), 120), ' UTC');
+-- EMR-541 test: leaves a marker row so the rollback has something to undo. Safe to re-run.
+-- Paired with post_deployment_test_script_rollback.sql. Test only - remove before release.
+IF OBJECT_ID('dbo.post_deploy_test', 'U') IS NULL
+    CREATE TABLE dbo.post_deploy_test
+    (
+        run_at datetime2    NOT NULL,
+        note   varchar(100) NOT NULL
+    )
+    WITH (DISTRIBUTION = ROUND_ROBIN, HEAP);
 
-CREATE TABLE #post_deploy_test
-(
-    id   int          NOT NULL,
-    note varchar(100) NOT NULL
-)
-WITH (DISTRIBUTION = ROUND_ROBIN, HEAP);
+INSERT INTO dbo.post_deploy_test (run_at, note)
+SELECT SYSUTCDATETIME(), 'post deployment script test';
 
-DECLARE @before int, @after int;
-SET @before = (SELECT COUNT(*) FROM #post_deploy_test);
-
--- Dedicated SQL pools allow only one row per INSERT ... VALUES, so use INSERT ... SELECT for several rows.
-INSERT INTO #post_deploy_test (id, note)
-SELECT 1, 'post deployment script test - row 1'
-UNION ALL
-SELECT 2, 'post deployment script test - row 2';
-
-SET @after = (SELECT COUNT(*) FROM #post_deploy_test);
-PRINT CONCAT(@after - @before, ' row(s) inserted into #post_deploy_test');
-
-DROP TABLE #post_deploy_test;
-PRINT 'post deployment script test - completed';
+DECLARE @rows int;
+SET @rows = (SELECT COUNT(*) FROM dbo.post_deploy_test);
+PRINT CONCAT('post deployment script test - ', DB_NAME(), ': dbo.post_deploy_test now has ', @rows, ' row(s)');
