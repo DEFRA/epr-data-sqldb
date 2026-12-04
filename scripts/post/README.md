@@ -15,6 +15,21 @@ history of post-deployment scripts; files are never compiled as schema objects.
 
 Builds run with `postDeployScript` left blank contain no post-deployment script.
 
+## Rolling back a release script
+
+1. Add `scripts/post/<release>_rollback.sql` **in the same PR** as `<release>.sql`.
+   It must undo the release script and follow the same rules (below).
+2. When the build runs with `postDeployScript = <release>.sql`, it also packages
+   `<release>_rollback.sql` alongside the dacpac (not compiled into it). The run is
+   tagged `rollback-<release>_rollback.sql`. If there is no rollback script, the build
+   warns that the release can't be rolled back from the pipeline.
+3. To roll back, start a **new** run of **epr-data-sqldb-release**, pick the **same build**
+   under *Resources*, set **Action** to `Roll back post-deployment script only`, and run
+   the affected environment stages. Each stage skips the dacpac deploy and runs only the
+   rollback script - **the schema is not changed**. Environment approvals still apply.
+
+Don't pass a `_rollback.sql` file as `postDeployScript`; the build rejects it.
+
 ## Rules for scripts
 
 - **Make them safe to re-run.** The script runs on every deployment of that dacpac,
