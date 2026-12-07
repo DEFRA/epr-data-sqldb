@@ -313,6 +313,7 @@
     <Build Include="dbo\Tables\t_rptPOM_All_Submissions.sql" />
     <Build Include="config\Tables\data_load_audit.sql" />
     <Build Include="Security\config.sql" />
+    <Build Include="Security\bronze_accountsdb.sql" />
     <Build Include="dbo\Stored Procedures\sp_LoopStatisticsUpdate.sql" />
     <Build Include="dbo\Stored Procedures\sp_backup_table.sql" />
     <Build Include="dbo\Views\v_POM_Ram_Rag_Order.sql" />
@@ -395,5 +396,14 @@
     <Build Include="dbo\Stored Procedures\sp_DP_Pom_Resubmitted_ByDPID.sql" />
     <Build Include="dbo\Stored Procedures\sp_GetPaycalOrgData_v2.sql" />
     <Build Include="dbo\Stored Procedures\sp_GetPaycalPomData_v2.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Post-deployment script. The committed file is a placeholder; the build pipeline
+         overwrites it at build time with the release script chosen via the
+         'postDeployScript' parameter (a file from scripts\post\). -->
+    <PostDeploy Include="scripts\script.postdeployment.sql" />
+    <!-- Release post-deployment scripts (history). Not compiled as schema objects. -->
+    <None Include="scripts\post\**\*.sql" />
+    <None Include="scripts\post\README.md" />
   </ItemGroup>
 </Project>
