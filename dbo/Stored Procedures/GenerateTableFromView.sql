@@ -718,6 +718,70 @@ begin
 	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
 	select (select ISNULL(max(id),1)+1 from [dbo].[batch_log]),'GenerateTableFromView','t_registration_enrolled_not_registered', NULL, @start_dt, getdate(), 'Tab 24 - Completed',@batch_id
 
+	if exists (select 1 from [dbo].[tblCheckpoint] where Module = 'GenerateTableFromView')
+	begin
+		update [dbo].[tblCheckpoint] set [CheckPoint] = 24, [Timestamp] = getdate() where Module = 'GenerateTableFromView'
+	end
+	else
+	begin
+		insert into [dbo].[tblCheckpoint] ([Module], [CheckPoint], [Timestamp])
+		select 'GenerateTableFromView', 24, getdate()
+	end
+end
+
+
+--Table 25 t_Compliance_Report
+-- Built into t_Compliance_Report_new and swapped in, so a failed load keeps the previous
+-- day's data. The outcome (Completed/Failed) is recorded in batch_log; a failure is
+-- re-raised so the reporting notebook and pip_reporting fail as before.
+-- Must stay after tables 1, 10 and 23, which dbo.v_Compliance_Report reads.
+if (@recovery_checkpoint < 25)
+begin
+	set @start_dt = getdate()
+
+	BEGIN TRY
+		IF OBJECT_ID('dbo.t_Compliance_Report_new', 'U') IS NOT NULL
+		BEGIN
+			DROP TABLE dbo.t_Compliance_Report_new;
+		END;
+
+		CREATE TABLE dbo.t_Compliance_Report_new
+		WITH (CLUSTERED COLUMNSTORE INDEX, DISTRIBUTION = ROUND_ROBIN)
+		AS SELECT * FROM dbo.v_Compliance_Report;
+
+		IF OBJECT_ID('dbo.t_Compliance_Report_old', 'U') IS NOT NULL
+		BEGIN
+			DROP TABLE dbo.t_Compliance_Report_old;
+		END;
+
+		IF OBJECT_ID('dbo.t_Compliance_Report', 'U') IS NOT NULL
+		BEGIN
+			RENAME OBJECT dbo.t_Compliance_Report TO t_Compliance_Report_old;
+		END;
+
+		RENAME OBJECT dbo.t_Compliance_Report_new TO t_Compliance_Report;
+
+		IF OBJECT_ID('dbo.t_Compliance_Report_old', 'U') IS NOT NULL
+		BEGIN
+			DROP TABLE dbo.t_Compliance_Report_old;
+		END;
+	END TRY
+	BEGIN CATCH
+		-- If the swap stopped half way, put the previous table back.
+		IF OBJECT_ID('dbo.t_Compliance_Report', 'U') IS NULL AND OBJECT_ID('dbo.t_Compliance_Report_old', 'U') IS NOT NULL
+		BEGIN
+			RENAME OBJECT dbo.t_Compliance_Report_old TO t_Compliance_Report;
+		END;
+
+	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
+	select (select ISNULL(max(id),1)+1 from [dbo].[batch_log]),'GenerateTableFromView','t_Compliance_Report', NULL, @start_dt, getdate(), LEFT('Tab 25 - Failed: ' + ERROR_MESSAGE(), 4000),@batch_id;
+
+		THROW;
+	END CATCH
+
+	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
+	select (select ISNULL(max(id),1)+1 from [dbo].[batch_log]),'GenerateTableFromView','t_Compliance_Report', NULL, @start_dt, getdate(), 'Tab 25 - Completed',@batch_id
+
 	delete from [dbo].[tblCheckpoint] where Module = 'GenerateTableFromView'
 
 	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
@@ -725,7 +789,7 @@ begin
 end
 
 --Removing check point
-if (@recovery_checkpoint >= 25)
+if (@recovery_checkpoint >= 26)
 begin
 
 	set @start_dt = getdate()
@@ -833,5 +897,9 @@ end
 	select @cnt =count(1) from dbo.t_PRN_Recycling_Obligation_stat_Count;
 	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
 	select (select ISNULL(max(id),1)+1 from [dbo].[batch_log]),'GenerateTableFromView','t_PRN_Recycling_Obligation_stat_Count', @cnt, NULL, getdate(), 'Completed',@batch_id
+
+	select @cnt =count(1) from dbo.t_Compliance_Report;
+	INSERT INTO [dbo].[batch_log] ([ID],[ProcessName],[SubProcessName],[Count],[start_time_stamp],[end_time_stamp],[Comments],batch_id)
+	select (select ISNULL(max(id),1)+1 from [dbo].[batch_log]),'GenerateTableFromView','t_Compliance_Report', @cnt, NULL, getdate(), 'Completed',@batch_id
 
 END;
