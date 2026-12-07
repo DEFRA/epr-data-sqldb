@@ -731,10 +731,6 @@ end
 
 
 --Table 25 t_Compliance_Report
--- Built into t_Compliance_Report_new and swapped in, so a failed load keeps the previous
--- day's data. The outcome (Completed/Failed) is recorded in batch_log; a failure is
--- re-raised so the reporting notebook and pip_reporting fail as before.
--- Must stay after tables 1, 10 and 23, which dbo.v_Compliance_Report reads.
 if (@recovery_checkpoint < 25)
 begin
 	set @start_dt = getdate()
