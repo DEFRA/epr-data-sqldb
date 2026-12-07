@@ -6,7 +6,6 @@ BEGIN
 
   DECLARE @start_dt datetime;
   DECLARE @batch_id INT;
-  DECLARE @cnt int;
 
   select @batch_id  = ISNULL(max(batch_id),0)+1 from [dbo].[batch_log]
   set @start_dt = getdate();
@@ -14,14 +13,10 @@ BEGIN
     BEGIN
         SET NOCOUNT ON;
 
-        declare @IncludePackagingTypes varchar(max) = 'HH,NH,PB,HDC,NDC';
-        declare @IncludePackagingMaterials varchar(max) = 'AL,FC,GL,PC,PL,ST,WD';
         declare @RequestedSubmitterId uniqueidentifier = try_convert(uniqueidentifier, @SubmitterId);
 
         declare @DirectRegistrantType nvarchar(50) = 'DirectRegistrant';
         declare @ComplianceSchemeType nvarchar(50) = 'ComplianceScheme';
-
-        declare @Delimiter char(1) = ',';
 
         declare @RelevantYear varchar(4) = cast(cast(@PeriodYear as int) + 1 as varchar);
         DECLARE @DaysInYear int = datediff(day, datefromparts(convert(int, @RelevantYear), 1, 1), datefromparts(convert(int, @RelevantYear) + 1, 1, 1));
@@ -183,14 +178,6 @@ BEGIN
 
 
         with
-        IncludePackagingMaterialsTable as (
-          select value as PackagingMaterials from string_split(@IncludePackagingMaterials, @Delimiter)
-        ),
-
-        IncludePackagingTypesTable as (
-          select value as PackagingType from string_split(@IncludePackagingTypes, @Delimiter)
-        ),
-
         RegistrationsWithObligations as (
           select
             organisation_id
@@ -272,8 +259,8 @@ BEGIN
           and coalesce(pom.subsidiary_id, '') = coalesce(obl.subsidiary_id, '')
           and pom.submitter_id                = obl.submitter_id
 
-        where packaging_material              in (select * from IncludePackagingMaterialsTable)
-          and packaging_type                  in (select * from IncludePackagingTypesTable)
+        where packaging_material IN ('AL', 'FC', 'GL', 'PC', 'PL', 'ST', 'WD')
+          and packaging_type IN ('HH', 'NH', 'PB', 'HDC', 'NDC')
           and cast(pom.submitter_id as uniqueidentifier) = @RequestedSubmitterId
         group by
           pom.submission_period_year
