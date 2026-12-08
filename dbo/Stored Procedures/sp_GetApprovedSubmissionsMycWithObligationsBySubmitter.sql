@@ -7,7 +7,7 @@ BEGIN
   DECLARE @start_dt datetime;
   DECLARE @batch_id INT;
 
-  select @batch_id  = ISNULL(max(batch_id),0)+1 from [dbo].[batch_log]
+  select @batch_id  = ISNULL(max(batch_id),0)+1 from [dbo].[batch_log];
   set @start_dt = getdate();
 
     BEGIN
