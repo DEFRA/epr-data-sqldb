@@ -1,0 +1,1 @@
+select 'not restoring sp_GetApprovedSubmissionsMycWithObligationsForOrg  because it was never used'
