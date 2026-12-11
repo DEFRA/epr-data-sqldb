@@ -1,3 +1,8 @@
+/*
+    This script was part of a manual deployment carried out under release 17.11.
+    Retained for documentation, audit and future reference purposes.
+*/
+
 /* CREATE workload groups */
 
 CREATE WORKLOAD GROUP WG_ELT_Pipeline
