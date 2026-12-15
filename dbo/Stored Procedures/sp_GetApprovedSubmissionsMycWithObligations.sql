@@ -23,10 +23,9 @@ BEGIN
         declare @RelevantYear varchar(4) = cast(cast(@PeriodYear as int) + 1 as varchar);
         DECLARE @DaysInYear int = datediff(day, datefromparts(convert(int, @RelevantYear), 1, 1), datefromparts(convert(int, @RelevantYear) + 1, 1, 1));
 
-        -- Synapse scopes temp tables to the session, not the procedure, so without this a second call in the
-        -- same session fails with "There is already an object named '#LatestAcceptedPomsWith2Period'".
-        if object_id('tempdb..#LatestAcceptedPomsWith2Period') is not null
-          drop table #LatestAcceptedPomsWith2Period;
+        -- Synapse scopes temp tables to the session, so remove a prior result from a repeated call in that session.
+        if object_id('tempdb..#LatestAcceptedPomEntriesWith2Period') is not null
+          drop table #LatestAcceptedPomEntriesWith2Period;
 
         with
         P1P4Table as (
@@ -63,124 +62,6 @@ BEGIN
           select * from H1H2Table where @PeriodYear > '2024'
         ),
 
-        LatestAcceptedPomFiles as (
-          select
-            FileId
-          , SubmissionId
-          , Created
-          from (
-            select
-              FileId
-            , SubmissionId
-            , Created
-            , row_number() over (partition by SubmissionId order by Created desc) as rn
-            from rpd.SubmissionEvents
-            where Type     = 'RegulatorPoMDecision'
-              and Decision = 'Accepted'
-              and FileId   is not null
-          ) a
-          where a.rn = 1
-        ),
-
-        LatestAcceptedPoms as (
-          select * from (
-            select distinct
-              latest.SubmissionId
-            , latest.FileId
-            , cfm.FileName
-            , cfm.submissionperiod as submission_period_desc
-            , latest.created
-            --ST005 Updated logic to determine the latest accepted file submission with data for a given organisation
-            , row_number() over(
-                partition by
-                  p.organisation_id,
-                  nullif(trim(p.subsidiary_id), ''), -- important - sometimes is blank, sometimes is null
-                  p.submission_period,
-                  coalesce(cfm.ComplianceSchemeId, o.ExternalId)  -- keep alternative submissions... (especially submitter_type)
-                order by latest.created desc
-              ) as rn
-            , p.organisation_id
-            , nullif(trim(p.subsidiary_id), '') as subsidiary_id
-            , p.submission_period
-            , right(dbo.udf_DQ_SubmissionPeriod(cfm.SubmissionPeriod), 4)        as submission_period_year
-            , coalesce(cfm.ComplianceSchemeId, o.ExternalId)                     as submitter_id
-            , coalesce(nullif(trim(p.subsidiary_id), ''), cast(p.organisation_id as nvarchar(50))) as producer_id
-            , case
-                when nullif(trim(cfm.ComplianceSchemeId), '') is null
-                then @DirectRegistrantType
-                else @ComplianceSchemeType
-              end as submitter_type
-            from rpd.Pom as p
-            inner join rpd.Organisations o
-              on  o.ReferenceNumber     = p.organisation_id
-              --Excluding soft deleted organisations
-              and o.IsDeleted           = 0
-              --Restricting to just accepted pom files
-            inner join rpd.cosmos_file_metadata as cfm
-              on  cfm.FileName          = p.FileName
-            inner join LatestAcceptedPomFiles as latest
-              on  latest.FileId         = cfm.FileId
-            where p.submission_period in (select period from AllPeriodsTable)
-              and p.organisation_size = 'L'
-          ) a
-          where a.rn = 1
-        ),
-
-        -- The following is to enure we only consider orgs
-        -- which have submitted two periods
-        -- Note, P2 and P3 only apply to 2024
-        -- TODO it doesn't prevent anyone submitting P1, P2 and P3 (or P0 - seen in test data)
-        -- It also doesn't ensure that the two periods were submitted with the same org structure
-        OrgsWithBothP1P4 as (
-          select producer_id, submitter_id
-          from LatestAcceptedPoms
-          where submission_period in (select period from P1P4Table)
-          group by producer_id, submitter_id
-          having count(distinct submission_period) = (select count(*) from P1P4Table)
-        ),
-        OrgsWithBothP2P4 as (
-          select producer_id, submitter_id
-          from LatestAcceptedPoms
-          where submission_period in (select period from P2P4Table)
-          group by producer_id, submitter_id
-          having count(distinct submission_period) = (select count(*) from P2P4Table)
-        ),
-        OrgsWithBothP3P4 as (
-          select producer_id, submitter_id
-          from LatestAcceptedPoms
-          where submission_period in (select period from P3P4Table)
-          group by producer_id, submitter_id
-          having count(distinct submission_period) = (select count(*) from P3P4Table)
-        ),
-        OrgsWithBothH1H2 as (
-          select producer_id, submitter_id
-          from LatestAcceptedPoms
-          where submission_period in (select period from H1H2Table)
-          group by producer_id, submitter_id
-          having count(distinct submission_period) = (select count(*) from H1H2Table)
-        ),
-        OrgsWith2Periods as (
-          select producer_id, submitter_id from OrgsWithBothP1P4 where @PeriodYear = '2024'
-          union
-          select producer_id, submitter_id from OrgsWithBothP2P4 where @PeriodYear = '2024'
-          union
-          select producer_id, submitter_id from OrgsWithBothP3P4 where @PeriodYear = '2024'
-          union
-          select producer_id, submitter_id from OrgsWithBothH1H2 where @PeriodYear > '2024'
-        ),
-
-        LatestAcceptedPomsWith2Period as (
-          select pom.*
-          from LatestAcceptedPoms pom
-          inner join OrgsWith2Periods as periods
-            on  pom.producer_id  = periods.producer_id
-            and pom.submitter_id = periods.submitter_id
-        )
-
-        select * into #LatestAcceptedPomsWith2Period from LatestAcceptedPomsWith2Period;
-
-
-        with
         IncludePackagingMaterialsTable as (
           select value as PackagingMaterials from string_split(@IncludePackagingMaterials, @Delimiter)
         ),
@@ -189,99 +70,194 @@ BEGIN
           select value as PackagingType from string_split(@IncludePackagingTypes, @Delimiter)
         ),
 
+        LatestAcceptedPomFiles as (
+          select
+            FileId
+          , max(Created) as Created
+          from (
+            select
+              FileId
+            , Created
+            , row_number() over (partition by SubmissionId order by Created desc) as rn
+            from rpd.SubmissionEvents
+            where Type     = 'RegulatorPoMDecision'
+              and Decision = 'Accepted'
+              and FileId   is not null
+          ) a
+          where a.rn = 1
+          group by FileId
+        ),
+
+        PomEnriched as (
+          select
+            cfm.FileName
+          , cfm.SubmissionPeriod as cfm_submission_period
+          , latest.Created as created
+          , p.organisation_id
+          , nullif(trim(p.subsidiary_id), '') as subsidiary_id
+          , coalesce(nullif(trim(p.subsidiary_id), ''), cast(p.organisation_id as nvarchar(50))) as producer_id
+          , p.submission_period
+          , coalesce(cfm.ComplianceSchemeId, o.ExternalId) as submitter_id
+          , case
+              when nullif(trim(cfm.ComplianceSchemeId), '') is null
+              then @DirectRegistrantType
+              else @ComplianceSchemeType
+            end as submitter_type
+          , case
+              when p.packaging_material in (select PackagingMaterials from IncludePackagingMaterialsTable)
+               and p.packaging_type in (select PackagingType from IncludePackagingTypesTable)
+              then p.packaging_material
+              else null
+            end as packaging_material
+          , case
+              when p.submission_period = '2023-P2' then cast(p.packaging_material_weight * 1.50 as decimal(16,2))
+              when p.submission_period = '2024-P2' then cast(p.packaging_material_weight * 2 as decimal(16,2))
+              when p.submission_period = '2024-P3' then cast(p.packaging_material_weight * 182.0/61 as decimal(16,2))
+              else p.packaging_material_weight
+            end as adjusted_weight
+          , p.transitional_packaging_units
+          from rpd.Pom as p
+          inner join rpd.cosmos_file_metadata as cfm
+            on cfm.FileName = p.FileName
+          inner join LatestAcceptedPomFiles as latest
+            on latest.FileId = cfm.FileId
+          inner join rpd.Organisations as o
+            on  o.ReferenceNumber = p.organisation_id
+            and o.IsDeleted = 0
+          where p.submission_period in (select period from AllPeriodsTable)
+            and p.organisation_size = 'L'
+        ),
+
+        PomByFileSubMaterial as (
+          select
+            pe.FileName
+          , pe.cfm_submission_period
+          , pe.created
+          , pe.organisation_id
+          , pe.subsidiary_id
+          , pe.producer_id
+          , pe.submission_period
+          , pe.submitter_id
+          , pe.submitter_type
+          , pe.packaging_material
+          , sum(case when pe.packaging_material is not null then pe.adjusted_weight else 0 end) as sum_weight
+          , sum(case when pe.packaging_material is not null then coalesce(pe.transitional_packaging_units, 0) else 0 end) as sum_transitional_units
+          from PomEnriched as pe
+          group by
+            pe.FileName
+          , pe.cfm_submission_period
+          , pe.created
+          , pe.organisation_id
+          , pe.subsidiary_id
+          , pe.producer_id
+          , pe.submission_period
+          , pe.submitter_id
+          , pe.submitter_type
+          , pe.packaging_material
+        ),
+
+        LatestAcceptedPoms as (
+          select * from (
+            select
+              pom.*
+            , dense_rank() over (
+                partition by pom.organisation_id, pom.subsidiary_id, pom.submission_period, pom.submitter_id
+                order by pom.created desc, pom.FileName desc
+              ) as rn
+            from PomByFileSubMaterial as pom
+          ) a
+          where a.rn = 1
+        ),
+
+        LatestAcceptedPomsWithPeriodFlags as (
+          select
+            pom.*
+          , max(case
+              when (@PeriodYear = '2024' and pom.submission_period in (
+                concat(@PeriodYear, '-P1'), concat(@PeriodYear, '-P2'), concat(@PeriodYear, '-P3')
+              ))
+                or (@PeriodYear > '2024' and pom.submission_period = concat(@PeriodYear, '-H1'))
+              then 1 else 0
+            end) over (partition by pom.producer_id, pom.submitter_id) as has_first_period
+          , max(case
+              when (@PeriodYear = '2024' and pom.submission_period = concat(@PeriodYear, '-P4'))
+                or (@PeriodYear > '2024' and pom.submission_period = concat(@PeriodYear, '-H2'))
+              then 1 else 0
+            end) over (partition by pom.producer_id, pom.submitter_id) as has_second_period
+          from LatestAcceptedPoms as pom
+        ),
+
+        LatestAcceptedPomsWith2Period as (
+          select
+            pom.*
+          , right(dbo.udf_DQ_SubmissionPeriod(pom.cfm_submission_period), 4) as submission_period_year
+          from LatestAcceptedPomsWithPeriodFlags as pom
+          where pom.has_first_period = 1
+            and pom.has_second_period = 1
+        )
+
+        select
+          submission_period_year
+        , submitter_type
+        , submitter_id
+        , organisation_id
+        , subsidiary_id
+        , producer_id
+        , packaging_material
+        , sum_weight
+        , sum_transitional_units
+        into #LatestAcceptedPomEntriesWith2Period
+        from LatestAcceptedPomsWith2Period;
+
+
+        with
         RegistrationsWithObligations as (
           select
             organisation_id
           , subsidiary_id
-          , organisation_name
-          , trading_name
-          , status_code  as leaver_code
+          , status_code as leaver_code
           , leaver_date
           , joiner_date
           , submitter_id
-          , submission_period_year
           , obligation_status
           , num_days_obligated
-          , error_code
-          , coalesce(subsidiary_id, cast(organisation_id as nvarchar(50))) as producer_id
           from dbo.t_producer_obligation_determination
           where submission_period_year = @RelevantYear
-        ),
-
-        LatestAcceptedPomEntries as (
-          select
-            lap.organisation_id
-          , lap.subsidiary_id
-          , lap.submitter_id
-          , lap.producer_id
-          , prodOrg.ExternalId as external_producer_id
-          , lap.submitter_type
-          , lap.submission_period
-          , lap.submission_period_year
-          , pom.packaging_type
-          , pom.packaging_material
-          , -- TODO could use v_POM which already does this
-            case
-              when pom.submission_period = '2023-P2' then cast(pom.packaging_material_weight * 1.50     as decimal(16,2))
-              when pom.submission_period = '2024-P2' then cast(pom.packaging_material_weight * 2        as decimal(16,2))
-              when pom.submission_period = '2024-P3' then cast(pom.packaging_material_weight * 182.0/61 as decimal(16,2)) -- v_POM uses 3 - but 182/61 preserves value previously used (for 182 days in P1, 61 in P3)
-              else pom.packaging_material_weight
-            end as packaging_material_weight
-          , pom.transitional_packaging_units
-          from #LatestAcceptedPomsWith2Period as lap
-          inner join rpd.Organisations prodOrg
-            on prodOrg.ReferenceNumber = lap.producer_id
-          inner join rpd.Pom as pom
-            on  pom.FileName           = lap.FileName
-            and coalesce(nullif(trim(pom.subsidiary_id), ''), '') = coalesce(lap.subsidiary_id, '')
-            and pom.organisation_id    = lap.organisation_id
         )
 
         select
           pom.submission_period_year                     as SubmissionPeriod
         , pom.submitter_type                             as SubmitterType
         , cast(pom.submitter_id as uniqueidentifier)     as SubmitterId
-        , cast(external_producer_id as uniqueidentifier) as OrganisationId
+        , cast(prodOrg.ExternalId as uniqueidentifier)      as OrganisationId
         , packaging_material                             as PackagingMaterial
-        , cast(
-            round(
-              (sum(packaging_material_weight) - coalesce(sum(transitional_packaging_units), 0)) / 1000.0,
-              0
-            ) as int
-          )                                              as PackagingMaterialWeight
+        , cast(round((sum(pom.sum_weight) - sum(pom.sum_transitional_units)) / 1000.0, 0) as int)
+                                                         as PackagingMaterialWeight
         , obl.num_days_obligated                         as NumberOfDaysObligated
         -- SUB-410: the same net weight as PackagingMaterialWeight, in kilograms, without the divide by 1000.
         -- Rounding to whole tonnes per row throws away up to 500 kg each time. The obligations consumer pro-rates
         -- weight by days and adds rows together, so it needs the unrounded figure. bigint because kilograms can
         -- exceed the int limit of 2,147,483,647 (about 2.1 million tonnes).
-        , cast(
-            round(
-              sum(packaging_material_weight) - coalesce(sum(transitional_packaging_units), 0),
-              0
-            ) as bigint
-          )                                              as PackagingMaterialWeightKg
+        , cast(round(sum(pom.sum_weight) - sum(pom.sum_transitional_units), 0) as bigint)
+                                                         as PackagingMaterialWeightKg
         , obl.obligation_status                           as ObligationStatus
         , obl.leaver_code                                 as LeaverCode
         , try_convert(date, obl.joiner_date, 103)          as JoinerDate
         , try_convert(date, obl.leaver_date, 103)          as LeaverDate
-        from LatestAcceptedPomEntries as pom
-        inner join #LatestAcceptedPomsWith2Period as lfp
-          on  lfp.submission_period           =  pom.submission_period
-          and lfp.organisation_id             =  pom.organisation_id
-          and coalesce(lfp.subsidiary_id, '') =  coalesce(pom.subsidiary_id, '')
-          and lfp.submitter_id                =  pom.submitter_id
+        from #LatestAcceptedPomEntriesWith2Period as pom
+        inner join rpd.Organisations as prodOrg
+          on prodOrg.ReferenceNumber = pom.producer_id
         left join RegistrationsWithObligations as obl
           on  pom.organisation_id             = obl.organisation_id
           and coalesce(pom.subsidiary_id, '') = coalesce(obl.subsidiary_id, '')
           and pom.submitter_id                = obl.submitter_id
 
-        where packaging_material              in (select * from IncludePackagingMaterialsTable)
-          and packaging_type                  in (select * from IncludePackagingTypesTable)
+        where pom.packaging_material is not null
         group by
           pom.submission_period_year
         , pom.submitter_id
         , pom.submitter_type
-        , external_producer_id
+        , prodOrg.ExternalId
         , packaging_material
         , obl.num_days_obligated
         , obl.obligation_status
@@ -290,10 +266,10 @@ BEGIN
         , obl.leaver_date
         order by
           pom.submitter_id
-        , external_producer_id
+        , prodOrg.ExternalId
         , packaging_material
 
-        drop table #LatestAcceptedPomsWith2Period;
+        drop table #LatestAcceptedPomEntriesWith2Period;
 
     END
 
