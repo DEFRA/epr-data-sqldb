@@ -11,6 +11,7 @@ WITH latestSubmittedFiles AS (
 	History:
 	Created 2025-10-04:	ST001: 618686: Created the SP sp_DP_Pom_Resubmitted_ByDPID
 	Amended 2025-10-09: ST002: 624926: Removed specific CTE to cater for Zero Returns as new understanding means covered in find_new_members CTE logic
+	Amended 2026-12-17: SUB-492: Count existing members whose only change is that rows were removed from the resubmitted file
  *****************************************************************************************************************/	
 
 -- Identify the latest submitted file for each organization and submission period
@@ -130,14 +131,69 @@ FROM
 rpd.pom where filename = @latest_accepted_file
 )
 
+--Latest Accepted File Minus Resubmitted File leaves us with the rows that were removed or changed--
+,removed_data AS
+(
+	SELECT
+		[organisation_id],
+		[subsidiary_id],
+		[organisation_size],
+		[submission_period],
+		[packaging_activity],
+		[packaging_type],
+		[packaging_class],
+		[packaging_material],
+		[packaging_material_subtype],
+		[from_country],
+		[to_country],
+		[packaging_material_weight],
+		[packaging_material_units],
+		[transitional_packaging_units]
+	FROM rpd.pom where filename = @latest_accepted_file
+	EXCEPT
+	SELECT
+		[organisation_id],
+		[subsidiary_id],
+		[organisation_size],
+		[submission_period],
+		[packaging_activity],
+		[packaging_type],
+		[packaging_class],
+		[packaging_material],
+		[packaging_material_subtype],
+		[from_country],
+		[to_country],
+		[packaging_material_weight],
+		[packaging_material_units],
+		[transitional_packaging_units]
+	FROM rpd.pom where filename = @latest_resubmitted_file
+)
+
+--Members still in the resubmitted file that have had rows removed--
+--A member removed from the file altogether is not counted--
+,members_with_removed_rows AS
+(
+SELECT
+organisation_id, subsidiary_id
+FROM removed_data
+INTERSECT
+SELECT
+organisation_id, subsidiary_id
+FROM
+rpd.pom where filename = @latest_resubmitted_file
+)
+
 
 SELECT @MemberCount = COUNT (*)
 	FROM(
 		SELECT DISTINCT organisation_id, subsidiary_id 
 			FROM(	
-			--Taking all Changed and New data 
-					(SELECT DISTINCT Organisation_ID, subsidiary_id 
+			--Taking all Changed and New data, and existing members with removed rows 
+					((SELECT DISTINCT Organisation_ID, subsidiary_id 
 					FROM changed_and_new_data
+					UNION
+					SELECT organisation_id, subsidiary_id
+					FROM members_with_removed_rows)
 					EXCEPT
 					-- MINUS from this data set the new members (includes new members that are Zero Returns)
 					SELECT DISTINCT organisation_id, subsidiary_id
