@@ -54,7 +54,7 @@ As
 			,d.Regulator_User_Name
 			,d.Decision_Date
 			,NULLIF(LTRIM(RTRIM(
-			REPLACE(REPLACE(REPLACE(Regulator_Rejection_Comments,
+			REPLACE(REPLACE(REPLACE(d.Regulator_Rejection_Comments,
 			CHAR(13) + CHAR(10), ' '), CHAR(13), ' '), CHAR(10), ' ')
 			)), '') AS Regulator_Rejection_Comments
 			-- TS001
