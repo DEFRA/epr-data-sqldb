@@ -50,10 +50,13 @@ As
 			,A.OriginalFileName
 			,A.data_type
 			,A.OrganisationID
-			,d.Regulator_Status,
-			d.Regulator_User_Name,
-			d.Decision_Date ,
-			d.Regulator_Rejection_Comments,
+			,d.Regulator_Status
+			,d.Regulator_User_Name
+			,d.Decision_Date
+			,NULLIF(LTRIM(RTRIM(
+			REPLACE(REPLACE(REPLACE(Regulator_Rejection_Comments,
+			CHAR(13) + CHAR(10), ' '), CHAR(13), ' '), CHAR(10), ' ')
+			)), '') AS Regulator_Rejection_Comments
 			-- TS001
 			d.[Is_resubmitted_POM_identifier]
 	-- SV001 -,so.SecondOrganisation_ReferenceNumber as SubsidiaryOrganisation_ReferenceNumber
