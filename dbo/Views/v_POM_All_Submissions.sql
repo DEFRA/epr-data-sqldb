@@ -58,7 +58,7 @@ As
 			CHAR(13) + CHAR(10), ' '), CHAR(13), ' '), CHAR(10), ' ')
 			)), '') AS Regulator_Rejection_Comments
 			-- TS001
-			d.[Is_resubmitted_POM_identifier]
+			,d.[Is_resubmitted_POM_identifier]
 	-- SV001 -,so.SecondOrganisation_ReferenceNumber as SubsidiaryOrganisation_ReferenceNumber
 	,Null as subsidiary_name
 	
